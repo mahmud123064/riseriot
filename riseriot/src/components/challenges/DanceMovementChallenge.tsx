@@ -20,9 +20,12 @@ import {
 import { Text } from '../Text'
 
 const REQUIRED_MS = 5000
-const MOTION_DELTA_THRESHOLD = 0.012
+const NOISE_FLOOR = 0.022
 
-const ACTIVE_JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+// Major joints for movement detection
+const ALL_JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+// Upper body and groove joints for dance
+const DANCE_JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24]
 
 const RING_SIZE = 130
 const RING_STROKE = 10
@@ -50,15 +53,31 @@ export function DanceMovementChallenge({
 
   const prevLandmarksRef = useRef<PoseLandmark[] | null>(null)
   const lastPoseTimestampRef = useRef(0)
+  const lastActiveTimestampRef = useRef(0)
   const progressMsRef = useRef(0)
   const completeFiredRef = useRef(false)
-  const stillCountRef = useRef(0)
 
   const nativeAvailable = isPoseCameraAvailable()
   const isDance = mode === 'dance'
 
   const accentColor = isDance ? '#c084fc' : '#34d399'
   const progressColor = isMoving ? '#22c55e' : isDance ? '#a855f7' : '#10b981'
+
+  // Smooth decay interval: drains progress if user stops moving or steps out of camera frame
+  useEffect(() => {
+    const decayTimer = setInterval(() => {
+      if (completeFiredRef.current) return
+
+      const now = Date.now()
+      if (now - lastActiveTimestampRef.current > 220 && progressMsRef.current > 0) {
+        progressMsRef.current = Math.max(0, progressMsRef.current - 140)
+        setProgressMs(progressMsRef.current)
+        setIsMoving(false)
+      }
+    }, 100)
+
+    return () => clearInterval(decayTimer)
+  }, [])
 
   // Handle pose events from the native PoseCamera module
   const handlePose = useCallback(
@@ -88,25 +107,41 @@ export function DanceMovementChallenge({
         return
       }
 
-      let totalDelta = 0
+      const candidateJoints = isDance ? DANCE_JOINTS : ALL_JOINTS
+      let totalEffectiveDelta = 0
       let validCount = 0
+      let movingJointsCount = 0
+      let maxDelta = 0
 
-      for (const idx of ACTIVE_JOINTS) {
+      for (const idx of candidateJoints) {
         const p1 = prev[idx]
         const p2 = lms[idx]
         if (p1 && p2 && p1.visibility >= 0.35 && p2.visibility >= 0.35) {
           const dx = p2.x - p1.x
           const dy = p2.y - p1.y
-          totalDelta += Math.sqrt(dx * dx + dy * dy)
+          const delta = Math.sqrt(dx * dx + dy * dy)
           validCount++
+
+          // Ignore noise floor from sensor jitter
+          if (delta > NOISE_FLOOR) {
+            movingJointsCount++
+            totalEffectiveDelta += delta
+            if (delta > maxDelta) {
+              maxDelta = delta
+            }
+          }
         }
       }
 
-      const avgDelta = validCount >= 4 ? totalDelta / validCount : 0
-      const active = avgDelta >= MOTION_DELTA_THRESHOLD
+      const avgDelta = validCount > 0 ? totalEffectiveDelta / validCount : 0
+
+      // Rigorous motion criteria: requires multiple limbs actively moving with substantial displacement
+      const active = isDance
+        ? (movingJointsCount >= 2 && maxDelta >= 0.055) || (validCount >= 3 && avgDelta >= 0.040)
+        : (movingJointsCount >= 2 && maxDelta >= 0.045) || (validCount >= 3 && avgDelta >= 0.034)
 
       if (active) {
-        stillCountRef.current = 0
+        lastActiveTimestampRef.current = now
         setIsMoving(true)
         progressMsRef.current = Math.min(REQUIRED_MS, progressMsRef.current + dt)
         setProgressMs(progressMsRef.current)
@@ -117,13 +152,13 @@ export function DanceMovementChallenge({
           onComplete()
         }
       } else {
-        stillCountRef.current++
-        if (stillCountRef.current > 3) {
-          setIsMoving(false)
-        }
+        setIsMoving(false)
+        // Decay progress when still so the user must move continuously
+        progressMsRef.current = Math.max(0, progressMsRef.current - dt * 1.5)
+        setProgressMs(progressMsRef.current)
       }
     },
-    [onComplete]
+    [isDance, onComplete]
   )
 
   // Fallback to accelerometer in environments without native PoseCamera (e.g. Expo Go)
@@ -131,12 +166,21 @@ export function DanceMovementChallenge({
     if (nativeAvailable) return
 
     Accelerometer.setUpdateInterval(80)
+    let lastMag = 1.0
+
     const sub = Accelerometer.addListener(({ x, y, z }) => {
       if (completeFiredRef.current) return
       const mag = Math.sqrt(x * x + y * y + z * z)
-      const moving = mag > 1.3
-      setIsMoving(moving)
+      const deltaMag = Math.abs(mag - lastMag)
+      lastMag = mag
+
+      // High-pass dynamic force (tilt alone produces ~1.0; vigorous motion produces >1.45 or large jerk)
+      const dynamicForce = Math.abs(mag - 1.0)
+      const moving = dynamicForce > 0.45 || deltaMag > 0.35
+
       if (moving) {
+        lastActiveTimestampRef.current = Date.now()
+        setIsMoving(true)
         progressMsRef.current = Math.min(REQUIRED_MS, progressMsRef.current + 80)
         setProgressMs(progressMsRef.current)
         if (progressMsRef.current >= REQUIRED_MS && !completeFiredRef.current) {
@@ -144,6 +188,11 @@ export function DanceMovementChallenge({
           setIsComplete(true)
           onComplete()
         }
+      } else {
+        setIsMoving(false)
+        // Decay progress when accelerometer is still
+        progressMsRef.current = Math.max(0, progressMsRef.current - 120)
+        setProgressMs(progressMsRef.current)
       }
     })
     return () => sub.remove()
@@ -261,6 +310,13 @@ export function DanceMovementChallenge({
             <Sparkles size={16} color="#4ade80" />
             <Text className="text-xs font-bold text-emerald-300">
               {isDance ? '🔥 Great rhythm! Keep dancing!' : '🔥 Active movement detected! Keep going!'}
+            </Text>
+          </View>
+        ) : progressMs > 0 ? (
+          <View className="flex-row items-center gap-2 rounded-full border border-amber-500/40 bg-amber-950/80 px-4 py-2">
+            <Activity size={16} color="#fbbf24" />
+            <Text className="text-xs font-bold text-amber-300">
+              {isDance ? '⚠️ Don’t stop! Keep dancing!' : '⚠️ Don’t stop! Keep moving!'}
             </Text>
           </View>
         ) : (

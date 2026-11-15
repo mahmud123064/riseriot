@@ -60,6 +60,7 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
   const pushupPhaseRef = useRef<'UP' | 'DOWN'>('UP')
   const completedRef = useRef(0)
   const lastRepTimeRef = useRef(0)
+  const downTimestampRef = useRef(0)
   const completeFiredRef = useRef(false)
 
   const nativeAvailable = isPoseCameraAvailable()
@@ -94,27 +95,38 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
 
     Accelerometer.setUpdateInterval(100)
     let goingDown = false
+    let downTime = 0
+    let lastAccRepTime = 0
+
     const sub = Accelerometer.addListener(({ z }) => {
       if (completeFiredRef.current) return
-      if (z < -0.3 && !goingDown) {
+      const now = Date.now()
+
+      // Controlled push-up cycle with minimum dwell time and rep spacing
+      if (z < -0.35 && !goingDown) {
         goingDown = true
+        downTime = now
         setIsDown(true)
         setFormFeedback('(push up!)')
-      } else if (z > 0.4 && goingDown) {
-        goingDown = false
-        setIsDown(false)
-        completedRef.current += 1
-        const newCount = completedRef.current
-        setCompletedPushups(newCount)
-        lastRepTimeRef.current = Date.now()
-        Vibration.vibrate(60)
+      } else if (z > 0.45 && goingDown) {
+        // Enforce at least 400ms down and 900ms between reps to prevent rapid phone tilt cheating
+        if (now - downTime >= 400 && now - lastAccRepTime >= 900) {
+          goingDown = false
+          setIsDown(false)
+          lastAccRepTime = now
+          completedRef.current += 1
+          const newCount = completedRef.current
+          setCompletedPushups(newCount)
+          lastRepTimeRef.current = now
+          Vibration.vibrate(80)
 
-        if (newCount >= TARGET_PUSHUPS) {
-          completeFiredRef.current = true
-          setFormFeedback('🎉 All push-ups completed!')
-          setTimeout(onComplete, 400)
-        } else {
-          setFormFeedback(`(push-up ${newCount}/${TARGET_PUSHUPS}!)`)
+          if (newCount >= TARGET_PUSHUPS) {
+            completeFiredRef.current = true
+            setFormFeedback('🎉 All push-ups completed!')
+            setTimeout(onComplete, 400)
+          } else {
+            setFormFeedback(`(push-up ${newCount}/${TARGET_PUSHUPS}! Keep going!)`)
+          }
         }
       }
     })
@@ -142,6 +154,8 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
       const rightElbow = lms[14]
       const leftWrist = lms[15]
       const rightWrist = lms[16]
+      const leftHip = lms[23]
+      const rightHip = lms[24]
 
       // Check arm visibility
       const leftVisible =
@@ -155,11 +169,41 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
         rightWrist?.visibility >= 0.35
 
       if (!leftVisible && !rightVisible) {
-        setFormFeedback('(face the camera on the floor)')
+        setFormFeedback('(place phone on floor facing you)')
         return
       }
 
-      // Calculate elbow angles
+      // 1. Posture check: prevent counting reps while sitting upright or standing in front of camera
+      const hipsVisible = leftHip?.visibility >= 0.35 && rightHip?.visibility >= 0.35
+      if (hipsVisible) {
+        const avgHipY = (leftHip.y + rightHip.y) / 2
+        const avgShoulderY = (leftShoulder.y + rightShoulder.y) / 2
+        const avgHipX = (leftHip.x + rightHip.x) / 2
+        const avgShoulderX = (leftShoulder.x + rightShoulder.x) / 2
+
+        // If torso is strictly vertical and elongated, user is sitting or standing upright
+        const isUprightTorso =
+          avgHipY - avgShoulderY > 0.32 && Math.abs(avgHipX - avgShoulderX) < 0.12
+        if (isUprightTorso) {
+          setFormFeedback('(place phone on floor and get into plank position)')
+          return
+        }
+      }
+
+      // 2. Wrist ground check: in pushups, hands are on the floor in lower half of screen
+      const wristY =
+        leftVisible && rightVisible
+          ? (leftWrist.y + rightWrist.y) / 2
+          : leftVisible
+            ? leftWrist.y
+            : rightWrist.y
+
+      if (wristY < 0.38) {
+        setFormFeedback('(place hands down on the floor)')
+        return
+      }
+
+      // 3. Calculate elbow angles
       let elbowAngle = 180
       if (leftVisible && rightVisible) {
         const leftAngle = calculateAngle(leftShoulder, leftElbow, leftWrist)
@@ -171,29 +215,39 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
         elbowAngle = calculateAngle(rightShoulder, rightElbow, rightWrist)
       }
 
-      // Calculate vertical distance between shoulders and wrists
-      const shoulderY = (leftShoulder.y + rightShoulder.y) / 2
-      const wristY = (leftWrist.y + rightWrist.y) / 2
+      // 4. Calculate vertical distance between shoulders and wrists
+      const shoulderY =
+        leftVisible && rightVisible
+          ? (leftShoulder.y + rightShoulder.y) / 2
+          : leftVisible
+            ? leftShoulder.y
+            : rightShoulder.y
       const verticalDistance = wristY - shoulderY
 
-      const isDeepEnough = elbowAngle < 105 || verticalDistance < 0.22
-      const isUpLocked = elbowAngle > 140 && verticalDistance > 0.28
+      // Strict push-up criteria (BOTH angle and vertical chest descent required with &&)
+      const isDeepEnough = elbowAngle <= 98 && verticalDistance <= 0.14
+      const isUpLocked = elbowAngle >= 140 && verticalDistance >= 0.18
 
-      // State machine: UP -> DOWN -> UP
+      // State machine: UP -> DOWN -> UP with timing validation
+      const now = Date.now()
+
       if (isDeepEnough) {
         if (pushupPhaseRef.current !== 'DOWN') {
           pushupPhaseRef.current = 'DOWN'
+          downTimestampRef.current = now
           setIsDown(true)
-          setFormFeedback('(good form - now push up!)')
+          setFormFeedback('(good depth! Now push up!)')
         }
-      } else if (elbowAngle > 110 && elbowAngle < 135 && pushupPhaseRef.current === 'UP') {
-        // User is lowering but hasn't reached full depth yet
-        setFormFeedback('(not the best form - go lower)')
+      } else if (elbowAngle > 102 && elbowAngle < 135 && pushupPhaseRef.current === 'UP') {
+        // Lowering towards floor but hasn't reached full depth yet
+        setFormFeedback('(lower chest all the way down)')
       } else if (isUpLocked) {
         if (pushupPhaseRef.current === 'DOWN') {
-          // Completed one push-up repetition!
-          const now = Date.now()
-          if (now - lastRepTimeRef.current > 700) {
+          // Verify dwell time in down position (at least 140ms) and rep spacing (at least 750ms)
+          const timeInDown = now - downTimestampRef.current
+          const timeSinceLastRep = now - lastRepTimeRef.current
+
+          if (timeInDown >= 140 && timeSinceLastRep >= 750) {
             pushupPhaseRef.current = 'UP'
             setIsDown(false)
             lastRepTimeRef.current = now
@@ -201,11 +255,11 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
             completedRef.current += 1
             const newCount = completedRef.current
             setCompletedPushups(newCount)
-            Vibration.vibrate(60)
+            Vibration.vibrate(80)
 
             if (newCount >= TARGET_PUSHUPS) {
               completeFiredRef.current = true
-              setFormFeedback('🎉 All push-ups completed! Well done!')
+              setFormFeedback('🎉 All 5 push-ups completed! Well done!')
               setTimeout(() => {
                 onComplete()
               }, 400)
