@@ -1,0 +1,6 @@
+[
+    {
+        "merged": "expo.modules.risealarm.rise-alarm-release-10:/drawable-v21/notification_action_background.xml",
+        "source": "expo.modules.risealarm.rise-alarm-core-1.17.0-1:/drawable-v21/notification_action_background.xml"
+    }
+]

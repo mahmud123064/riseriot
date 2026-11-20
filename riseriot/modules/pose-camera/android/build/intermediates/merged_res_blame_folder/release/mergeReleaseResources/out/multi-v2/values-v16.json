@@ -1,0 +1,36 @@
+{
+    "logs": [
+        {
+            "outputFile": "expo.modules.posecamera.pose-camera-release-23:/values-v16/values-v16.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\MAHMUD\\.gradle\\caches\\9.4.1\\transforms\\04e9c2220cb37beb7d0506aa037e0df0\\transformed\\appcompat-1.1.0\\res\\values-v16\\values-v16.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "5",
+                        "endColumns": "12",
+                        "endOffsets": "223"
+                    }
+                }
+            ]
+        },
+        {
+            "outputFile": "expo.modules.posecamera.pose-camera-mergeReleaseResources-21:/values-v16/values-v16.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\MAHMUD\\.gradle\\caches\\9.4.1\\transforms\\04e9c2220cb37beb7d0506aa037e0df0\\transformed\\appcompat-1.1.0\\res\\values-v16\\values-v16.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "5",
+                        "endColumns": "12",
+                        "endOffsets": "223"
+                    }
+                }
+            ]
+        }
+    ]
+}
