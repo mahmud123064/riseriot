@@ -7,6 +7,8 @@ type PoseSkeletonProps = {
   landmarks: PoseLandmark[]
   width: number
   height: number
+  imageWidth?: number
+  imageHeight?: number
   isDown?: boolean
 }
 
@@ -47,6 +49,8 @@ export const PoseSkeleton = memo(function PoseSkeleton({
   landmarks,
   width,
   height,
+  imageWidth,
+  imageHeight,
   isDown = false,
 }: PoseSkeletonProps) {
   if (!landmarks || landmarks.length < 29 || width <= 0 || height <= 0) {
@@ -58,11 +62,24 @@ export const PoseSkeleton = memo(function PoseSkeleton({
   const glowColor = isDown ? 'rgba(34, 197, 94, 0.5)' : 'rgba(0, 245, 212, 0.45)'
   const jointFill = '#ffffff'
 
-  // Map normalized coords [0..1] to pixel coords.
+  // Match CameraX PreviewView's FILL_CENTER center-crop transform so landmarks align
+  // accurately on tall screens even when the camera sensor aspect ratio differs.
+  let scaleX = width
+  let scaleY = height
+  let offsetX = 0
+  let offsetY = 0
+  if (imageWidth && imageHeight && imageWidth > 0 && imageHeight > 0) {
+    const scale = Math.max(width / imageWidth, height / imageHeight)
+    scaleX = imageWidth * scale
+    scaleY = imageHeight * scale
+    offsetX = (width - scaleX) / 2
+    offsetY = (height - scaleY) / 2
+  }
+
   // Front camera preview is mirrored horizontally, so invert X.
   const toPoint = (lm: PoseLandmark) => ({
-    x: (1 - lm.x) * width,
-    y: lm.y * height,
+    x: (1 - lm.x) * scaleX + offsetX,
+    y: lm.y * scaleY + offsetY,
     visible: lm.visibility >= MIN_VISIBILITY,
   })
 

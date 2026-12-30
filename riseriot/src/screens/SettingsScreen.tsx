@@ -2,7 +2,6 @@ import {
   Bell,
   Check,
   ChevronRight,
-  Globe2,
   Palette,
   Volume2,
   type LucideIcon,
@@ -20,9 +19,8 @@ import { ACCENT_OPTIONS, type ThemeMode } from '../theme/palettes'
 import { AlarmSoundScreen } from './AlarmSoundScreen'
 import { PrayerTimesScreen } from './PrayerTimesScreen'
 
-const rows: { label: string; icon: LucideIcon; view?: 'prayers' }[] = [
+const rows: { label: string; icon: LucideIcon; view: 'prayers' }[] = [
   { label: 'Prayer notifications', icon: Bell, view: 'prayers' },
-  { label: 'Language', icon: Globe2 },
 ]
 
 const MODES: { id: ThemeMode; label: string }[] = [

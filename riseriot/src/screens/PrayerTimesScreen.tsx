@@ -1,4 +1,4 @@
-import { Volume2 } from 'lucide-react-native'
+import { Square, Volume2 } from 'lucide-react-native'
 import { useState, useSyncExternalStore } from 'react'
 import { Pressable, View } from 'react-native'
 
@@ -8,6 +8,12 @@ import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
 import { PRAYERS } from '../constants/prayers'
 import { ensureNotificationPermission, reschedulePrayer } from '../notifications'
+import {
+  getActiveAdhan,
+  startAdhan,
+  stopAdhan,
+  subscribeActiveAdhan,
+} from '../store/activeAdhan'
 import {
   getPrayers,
   setPrayerTime,
@@ -21,6 +27,7 @@ import { formatAlarmTime } from '../utils/alarms'
 export function PrayerTimesScreen({ onBack }: { onBack: () => void }) {
   const { tokens } = useTheme()
   const prayers = useSyncExternalStore(subscribePrayers, getPrayers)
+  const activeAdhan = useSyncExternalStore(subscribeActiveAdhan, getActiveAdhan)
   const [editingId, setEditingId] = useState<PrayerId | null>(null)
   const editing = editingId ? prayers.find((prayer) => prayer.id === editingId) ?? null : null
   const enabledCount = prayers.filter((prayer) => prayer.enabled).length
@@ -80,30 +87,57 @@ export function PrayerTimesScreen({ onBack }: { onBack: () => void }) {
                 <Text className="text-xs font-medium uppercase tracking-[.16em] text-app-muted">
                   {label}
                 </Text>
-                <Text
-                  variant="display"
-                  className={`mt-1 text-4xl font-bold tracking-[-.04em] ${
-                    prayer.enabled ? 'text-app-ink' : 'text-app-ink-dim'
-                  }`}
-                >
-                  {time}
+                <View className="mt-1 flex-row items-baseline gap-2">
                   <Text
                     variant="display"
-                    className={`ml-2 text-base tracking-normal ${
+                    className={`text-4xl font-bold tracking-[-.04em] ${
+                      prayer.enabled ? 'text-app-ink' : 'text-app-ink-dim'
+                    }`}
+                  >
+                    {time}
+                  </Text>
+                  <Text
+                    variant="display"
+                    className={`text-base font-semibold tracking-normal ${
                       prayer.enabled ? 'text-app-muted' : 'text-app-faint'
                     }`}
                   >
                     {meridiem}
                   </Text>
-                </Text>
+                </View>
                 <Text className="mt-1 text-xs text-app-muted">Tap to change time</Text>
               </Pressable>
 
-              <Toggle
-                active={prayer.enabled}
-                onClick={() => void handleToggle(id)}
-                label={`${prayer.enabled ? 'Disable' : 'Enable'} ${label} adhan`}
-              />
+              <View className="flex-row items-center gap-2">
+                {activeAdhan?.prayerId === id ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Stop ${label} adhan`}
+                    onPress={() => stopAdhan()}
+                    hitSlop={8}
+                    className="h-10 px-3 flex-row items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/30 active:bg-rose-500/30"
+                  >
+                    <Square size={12} color="#f43f5e" fill="#f43f5e" />
+                    <Text className="text-xs font-semibold text-rose-400">Stop</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Preview ${label} adhan`}
+                    onPress={() => startAdhan(id)}
+                    hitSlop={8}
+                    className="h-10 w-10 items-center justify-center rounded-full border border-app-line bg-app-surface active:bg-app-accent-wash"
+                  >
+                    <Volume2 size={16} color={tokens.muted} />
+                  </Pressable>
+                )}
+
+                <Toggle
+                  active={prayer.enabled}
+                  onClick={() => void handleToggle(id)}
+                  label={`${prayer.enabled ? 'Disable' : 'Enable'} ${label} adhan`}
+                />
+              </View>
             </View>
           )
         })}

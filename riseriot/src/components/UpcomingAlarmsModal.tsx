@@ -64,17 +64,34 @@ export function UpcomingAlarmsModal({
   onClose,
   onManage,
 }: UpcomingAlarmsModalProps) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      {visible ? <UpcomingAlarmsSheet onClose={onClose} onManage={onManage} /> : null}
+    </Modal>
+  )
+}
+
+function UpcomingAlarmsSheet({
+  onClose,
+  onManage,
+}: Omit<UpcomingAlarmsModalProps, 'visible'>) {
   const insets = useSafeAreaInsets()
   const { tokens } = useTheme()
   const alarms = useSyncExternalStore(subscribeAlarms, getAlarms)
+  // Mounts fresh each time the modal opens so the countdown is never stale.
   const [now, setNow] = useState(() => new Date())
 
   // Keep countdown updated while modal is open
   useEffect(() => {
-    if (!visible) return
     const id = setInterval(() => setNow(new Date()), 10000)
     return () => clearInterval(id)
-  }, [visible])
+  }, [])
 
   const upcomingList = useMemo<UpcomingItem[]>(() => {
     const list: UpcomingItem[] = []
@@ -98,13 +115,6 @@ export function UpcomingAlarmsModal({
   }, [alarms, now])
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
       <View className="flex-1 justify-end bg-app-scrim">
         <Pressable
           accessibilityRole="button"
@@ -248,6 +258,5 @@ export function UpcomingAlarmsModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
   )
 }

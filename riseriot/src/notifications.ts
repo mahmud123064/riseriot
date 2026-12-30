@@ -6,7 +6,12 @@ import { prayerLabel } from './constants/prayers'
 import { getPrayers, type PrayerId } from './store/prayers'
 
 export const ADHAN_CHANNEL_ID = 'adhan'
-export const ADHAN_SOUND = 'azan.mp3'
+export const ADHAN_FAJR_CHANNEL_ID = 'adhan_fajr'
+
+export const ADHAN_REGULAR_SOUND = 'azan.mp3'
+export const ADHAN_FAJR_SOUND = 'fazr_adhan.mp3'
+export const ADHAN_SOUND = ADHAN_REGULAR_SOUND
+
 export const ADHAN_DATA_TYPE = 'prayer-adhan'
 
 /**
@@ -48,13 +53,22 @@ if (Notifications) {
  * Registers a listener for reminder deliveries while the app is open.
  * Returns a no-op unsubscribe where notifications are unavailable.
  */
-export function subscribeToAdhan(listener: () => void) {
+export function subscribeToAdhan(listener: (prayerId: PrayerId) => void) {
   if (!Notifications) return () => {}
-  const subscription = Notifications.addNotificationReceivedListener((notification) => {
+  const sub1 = Notifications.addNotificationReceivedListener((notification) => {
     if (notification.request.content.data?.type !== ADHAN_DATA_TYPE) return
-    listener()
+    const prayerId = (notification.request.content.data?.prayer as PrayerId) || 'fajr'
+    listener(prayerId)
   })
-  return () => subscription.remove()
+  const sub2 = Notifications.addNotificationResponseReceivedListener((response) => {
+    if (response.notification.request.content.data?.type !== ADHAN_DATA_TYPE) return
+    const prayerId = (response.notification.request.content.data?.prayer as PrayerId) || 'fajr'
+    listener(prayerId)
+  })
+  return () => {
+    sub1.remove()
+    sub2.remove()
+  }
 }
 
 async function configureAudio() {
@@ -71,10 +85,21 @@ async function configureAudio() {
 
 async function ensureChannel() {
   if (!Notifications || Platform.OS !== 'android') return
+
+  // Regular Adhan channel for Dhuhr, Asr, Maghrib, Isha
   await Notifications.setNotificationChannelAsync(ADHAN_CHANNEL_ID, {
-    name: 'Adhan',
+    name: 'Adhan (Dhuhr, Asr, Maghrib, Isha)',
     importance: Notifications.AndroidImportance.MAX,
-    sound: ADHAN_SOUND,
+    sound: ADHAN_REGULAR_SOUND,
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: '#9b61ff',
+  })
+
+  // Dedicated Fajr Adhan channel with special Fajr call to prayer
+  await Notifications.setNotificationChannelAsync(ADHAN_FAJR_CHANNEL_ID, {
+    name: 'Fajr Adhan',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: ADHAN_FAJR_SOUND,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#9b61ff',
   })
@@ -122,20 +147,24 @@ export async function reschedulePrayer(id: PrayerId) {
   const prayer = getPrayers().find((entry) => entry.id === id)
   if (!prayer?.enabled) return
 
+  const isFajr = id === 'fajr'
+  const soundName = isFajr ? ADHAN_FAJR_SOUND : ADHAN_REGULAR_SOUND
+  const channelId = isFajr ? ADHAN_FAJR_CHANNEL_ID : ADHAN_CHANNEL_ID
   const label = prayerLabel(id)
+
   await Notifications.scheduleNotificationAsync({
     identifier,
     content: {
       title: `${label} prayer`,
       body: `It is time for ${label}.`,
-      sound: ADHAN_SOUND,
+      sound: soundName,
       data: { type: ADHAN_DATA_TYPE, prayer: id },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour: prayer.hour,
       minute: prayer.minute,
-      ...(Platform.OS === 'android' ? { channelId: ADHAN_CHANNEL_ID } : {}),
+      ...(Platform.OS === 'android' ? { channelId } : {}),
     },
   })
 }

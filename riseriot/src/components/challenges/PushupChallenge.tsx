@@ -59,6 +59,7 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
 
     const [permission, requestPermission] = useCameraPermissions();
     const [landmarks, setLandmarks] = useState<PoseLandmark[]>([]);
+    const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
     const [hasPerson, setHasPerson] = useState(false);
     const [isDown, setIsDown] = useState(false);
     const [completedPushups, setCompletedPushups] = useState(0);
@@ -72,6 +73,16 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
     const lastRepTimeRef = useRef(0);
     const downTimestampRef = useRef(0);
     const completeFiredRef = useRef(false);
+    const completeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (completeTimeoutRef.current !== null) {
+                clearTimeout(completeTimeoutRef.current);
+                completeTimeoutRef.current = null;
+            }
+        };
+    }, []);
 
     const nativeAvailable = isPoseCameraAvailable();
 
@@ -133,7 +144,7 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
                     if (newCount >= TARGET_PUSHUPS) {
                         completeFiredRef.current = true;
                         setFormFeedback("🎉 All push-ups completed!");
-                        setTimeout(onComplete, 400);
+                        completeTimeoutRef.current = setTimeout(onComplete, 400);
                     } else {
                         setFormFeedback(
                             `(push-up ${newCount}/${TARGET_PUSHUPS}! Keep going!)`,
@@ -150,7 +161,14 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
         (event: { nativeEvent: PoseEventPayload }) => {
             if (completeFiredRef.current) return;
 
-            const lms = event.nativeEvent.landmarks;
+            const { landmarks: lms, imageWidth, imageHeight } = event.nativeEvent;
+            if (imageWidth && imageHeight) {
+                setImageSize((prev) =>
+                    prev && prev.width === imageWidth && prev.height === imageHeight
+                        ? prev
+                        : { width: imageWidth, height: imageHeight },
+                );
+            }
             if (!lms || lms.length < 29) {
                 setHasPerson(false);
                 return;
@@ -294,7 +312,7 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
                             setFormFeedback(
                                 "🎉 All 5 push-ups completed! Well done!",
                             );
-                            setTimeout(() => {
+                            completeTimeoutRef.current = setTimeout(() => {
                                 onComplete();
                             }, 400);
                         } else {
@@ -368,6 +386,8 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
                     landmarks={landmarks}
                     width={layout.width}
                     height={layout.height}
+                    imageWidth={imageSize?.width}
+                    imageHeight={imageSize?.height}
                     isDown={isDown}
                 />
             )}
@@ -394,7 +414,13 @@ export function PushupChallenge({ onComplete, onSkip }: PushupChallengeProps) {
                             accessibilityRole="button"
                             accessibilityLabel="Close challenge"
                             hitSlop={12}
-                            onPress={onSkip}
+                            onPress={() => {
+                                if (completeTimeoutRef.current !== null) {
+                                    clearTimeout(completeTimeoutRef.current);
+                                    completeTimeoutRef.current = null;
+                                }
+                                onSkip();
+                            }}
                             className="h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/50"
                         >
                             <X size={18} color="#e4e4e7" />

@@ -3,10 +3,10 @@ const path = require('path')
 const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins')
 
 /** The default tone that plays while the app is not in the foreground. */
-const SOUND_SOURCE = 'assets/loud_sound/mixkit-alarm-clock-beep-988.wav'
+const SOUND_SOURCE = 'assets/loud_sound/mixkit-alarm-clock-beep-988.mp3'
 
 /** Android resource names cannot contain hyphens, hence the rename. */
-const RAW_SOUND_NAME = 'alarm_default.wav'
+const RAW_SOUND_NAME = 'alarm_default.mp3'
 
 const PERMISSIONS = [
   'android.permission.SCHEDULE_EXACT_ALARM',

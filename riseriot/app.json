@@ -2,6 +2,7 @@
   "expo": {
     "name": "RiseRiot",
     "slug": "riseriot",
+    "scheme": "riseriot",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -50,7 +51,8 @@
         "expo-notifications",
         {
           "sounds": [
-            "./assets/adhan_sound/azan.mp3"
+            "./assets/adhan_sound/azan.mp3",
+            "./assets/adhan_sound/fazr_adhan.mp3"
           ]
         }
       ],

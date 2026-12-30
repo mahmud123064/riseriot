@@ -162,11 +162,13 @@ export function AlarmsScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={`Try the ${label} challenge`}
                         onPress={() => setRunningChallenge(alarm.challenge)}
-                        className="flex-1 flex-row items-center gap-2"
+                        className="flex-1 flex-row items-center gap-2 overflow-hidden"
                       >
                         <Icon size={16} color={tokens.accentIcon} />
-                        <Text className="text-sm text-app-accent-icon">{label}</Text>
-                        <Text className="text-xs text-app-faint">
+                        <Text numberOfLines={1} className="shrink-0 text-sm text-app-accent-icon">
+                          {label}
+                        </Text>
+                        <Text numberOfLines={1} className="min-w-0 flex-1 text-xs text-app-faint">
                           · {alarmSoundLabel(alarm.soundId)}
                         </Text>
                         <ChevronRight size={14} color={tokens.faint} />

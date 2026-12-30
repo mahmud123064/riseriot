@@ -15,6 +15,8 @@ export type PoseLandmark = {
 
 export type PoseEventPayload = {
   landmarks: PoseLandmark[]
+  imageWidth?: number
+  imageHeight?: number
 }
 
 export type PoseCameraViewProps = ViewProps & {

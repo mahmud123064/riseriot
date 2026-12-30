@@ -5,6 +5,7 @@ import { Header } from '../components/Header'
 import { Text } from '../components/Text'
 import { getChallenge } from '../constants/challenges'
 import { readAlarmHistory, type AlarmHistoryEntry } from '../db/history'
+import { useActiveAlarm } from '../store/activeAlarm'
 import { useTheme } from '../theme/ThemeProvider'
 import { formatClock, localDateKey } from '../utils/time'
 
@@ -44,17 +45,22 @@ function groupByDate(entries: AlarmHistoryEntry[]): DayGroup[] {
 
 export function HistoryScreen() {
   const { tokens } = useTheme()
+  const activeAlarm = useActiveAlarm()
   const [entries, setEntries] = useState<AlarmHistoryEntry[] | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    void readAlarmHistory().then((result) => {
-      if (!cancelled) setEntries(result)
-    })
+    void readAlarmHistory()
+      .then((result) => {
+        if (!cancelled) setEntries(result)
+      })
+      .catch(() => {
+        if (!cancelled) setEntries([])
+      })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [activeAlarm])
 
   const groups = entries ? groupByDate(entries) : []
 

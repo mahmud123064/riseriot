@@ -11,6 +11,7 @@ import {
 import { DEFAULT_SOUND_ID } from '../constants/alarmSounds'
 import { getSoundSource } from '../constants/soundSources'
 import { markAlarmDismissed, recordAlarmFired } from '../db/history'
+import { stopAdhan } from '../store/activeAdhan'
 import {
   getActiveAlarm,
   setActiveAlarm,
@@ -41,13 +42,20 @@ export function AlarmGate() {
   const player = useAudioPlayer()
   const historyPromise = useRef<Promise<string> | null>(null)
   const lastHandled = useRef<string | null>(null)
+  const ringingKeyRef = useRef<string | null>(null)
   const [celebrated, setCelebrated] = useState(false)
 
   const startRinging = useCallback(async () => {
     const current = getActiveAlarm()
     if (!current) return
 
-    // The in-app player takes over, so stop the native notification tone.
+    const key = `${current.id}:${current.firedAt}`
+    if (ringingKeyRef.current === key) return
+    ringingKeyRef.current = key
+
+    // Silence any playing Adhan and stop the native notification tone so the
+    // selected alarm sound takes over cleanly.
+    stopAdhan()
     void dismissAlarm()
 
     const source = getSoundSource(current.soundId) ?? getSoundSource(DEFAULT_SOUND_ID)
@@ -63,7 +71,8 @@ export function AlarmGate() {
       setPlayerLoop(player, true)
       player.play()
     } catch {
-      // Playback is best-effort; the challenge still opens.
+      // Allow retry if playback threw before starting.
+      ringingKeyRef.current = null
     }
   }, [player])
 
@@ -123,6 +132,7 @@ export function AlarmGate() {
   // Silence playback as soon as the alarm is dismissed.
   useEffect(() => {
     if (active) return
+    ringingKeyRef.current = null
     try {
       player.pause()
     } catch {
@@ -134,6 +144,7 @@ export function AlarmGate() {
     const current = getActiveAlarm()
     if (!current) return
 
+    ringingKeyRef.current = null
     try {
       player.pause()
     } catch {

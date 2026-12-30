@@ -7,11 +7,15 @@ import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
 import { UpcomingAlarmsModal } from '../components/UpcomingAlarmsModal'
 import { getChallenge } from '../constants/challenges'
+import { prayerLabel } from '../constants/prayers'
+import { readAlarmHistory, type AlarmHistoryEntry } from '../db/history'
+import { useActiveAlarm } from '../store/activeAlarm'
 import { getAlarms, subscribeAlarms, toggleAlarm } from '../store/alarms'
+import { getPrayers, subscribePrayers } from '../store/prayers'
 import { useTheme } from '../theme/ThemeProvider'
 import type { TabId } from '../types'
 import { formatAlarmDays, formatAlarmTime, getNextAlarm } from '../utils/alarms'
-import { getDayPeriod } from '../utils/time'
+import { getDayPeriod, localDateKey } from '../utils/time'
 
 const PERIOD = {
   morning: { Icon: Sun, greeting: 'Good morning', color: '#ffd36b' },
@@ -28,11 +32,37 @@ function formatCountdown(ms: number): string {
   return `in ${hours}h ${minutes}m`
 }
 
+function computeWakeStreak(entries: AlarmHistoryEntry[], nowMs: number): number {
+  const completedDays = new Set(
+    entries
+      .filter((entry) => entry.dismissedWith === 'completed')
+      .map((entry) => localDateKey(entry.firedAt)),
+  )
+  if (completedDays.size === 0) return 0
+
+  const DAY_MS = 24 * 60 * 60 * 1000
+  let cursor = nowMs
+  // If user has not completed an alarm yet today, count the streak ending yesterday.
+  if (!completedDays.has(localDateKey(cursor))) {
+    cursor -= DAY_MS
+  }
+
+  let streak = 0
+  while (completedDays.has(localDateKey(cursor))) {
+    streak += 1
+    cursor -= DAY_MS
+  }
+  return streak
+}
+
 export function HomeScreen({ go }: { go: (tab: TabId) => void }) {
   const { tokens } = useTheme()
   const alarms = useSyncExternalStore(subscribeAlarms, getAlarms)
+  const prayers = useSyncExternalStore(subscribePrayers, getPrayers)
+  const activeAlarm = useActiveAlarm()
   const [now, setNow] = useState(() => new Date())
   const [upcomingModalOpen, setUpcomingModalOpen] = useState(false)
+  const [history, setHistory] = useState<AlarmHistoryEntry[]>([])
 
   // Refresh every 10s so the countdown, greeting, and next alarm stay current.
   useEffect(() => {
@@ -42,7 +72,48 @@ export function HomeScreen({ go }: { go: (tab: TabId) => void }) {
     return () => clearInterval(id)
   }, [])
 
+  // Load real wake-up history for streak and insights cards.
+  useEffect(() => {
+    let cancelled = false
+    void readAlarmHistory()
+      .then((rows) => {
+        if (!cancelled) setHistory(rows)
+      })
+      .catch(() => {
+        if (!cancelled) setHistory([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeAlarm])
+
   const next = getNextAlarm(alarms, now.getTime())
+
+  const nextPrayer = (() => {
+    const enabledPrayers = prayers.filter((p) => p.enabled)
+    if (enabledPrayers.length === 0) return null
+    let best: { label: string; time: string; meridiem: string; occursAt: number } | null = null
+    for (const p of enabledPrayers) {
+      const candidate = new Date(now)
+      candidate.setHours(p.hour, p.minute, 0, 0)
+      if (candidate.getTime() <= now.getTime()) candidate.setDate(candidate.getDate() + 1)
+      const ms = candidate.getTime()
+      if (!best || ms < best.occursAt) {
+        const formatted = formatAlarmTime(p.hour, p.minute)
+        best = {
+          label: prayerLabel(p.id),
+          time: formatted.time,
+          meridiem: formatted.meridiem,
+          occursAt: ms,
+        }
+      }
+    }
+    return best
+  })()
+
+  const activeAlarmCount = alarms.filter((a) => a.enabled).length
+  const wakeStreak = computeWakeStreak(history, now.getTime())
+  const completedCount = history.filter((entry) => entry.dismissedWith === 'completed').length
 
   const { Icon, greeting, color } = PERIOD[getDayPeriod(now.getHours())]
   const date = new Intl.DateTimeFormat('en-US', {
@@ -81,7 +152,7 @@ export function HomeScreen({ go }: { go: (tab: TabId) => void }) {
           className="relative rounded-full border border-app-line bg-app-surface p-3"
         >
           <Bell size={19} color={tokens.ink} />
-          {alarms.some((alarm) => alarm.enabled) ? (
+          {next ? (
             <View className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-app-accent-strong" />
           ) : null}
         </Pressable>
@@ -168,18 +239,42 @@ export function HomeScreen({ go }: { go: (tab: TabId) => void }) {
       </View>
 
       <View className="flex-row gap-3">
-        <View className="flex-1 rounded-[22px] border border-app-line bg-app-card p-4">
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go(nextPrayer ? 'settings' : 'alarms')}
+          className="flex-1 rounded-[22px] border border-app-line bg-app-card p-4"
+        >
           <Moon size={19} color={tokens.accentIcon} />
-          <Text className="mt-5 text-xs text-app-muted">Sleep reminder</Text>
-          <Text className="mt-1 font-medium text-app-ink">10:30 PM</Text>
-          <Text className="mt-2 text-xs text-app-accent-icon">In 3 hours</Text>
-        </View>
-        <View className="flex-1 rounded-[22px] border border-app-line bg-app-card p-4">
+          <Text className="mt-5 text-xs text-app-muted">
+            {nextPrayer ? `Next prayer · ${nextPrayer.label}` : 'Active alarms'}
+          </Text>
+          <Text className="mt-1 font-medium text-app-ink">
+            {nextPrayer
+              ? `${nextPrayer.time} ${nextPrayer.meridiem}`
+              : `${activeAlarmCount} ${activeAlarmCount === 1 ? 'alarm' : 'alarms'}`}
+          </Text>
+          <Text className="mt-2 text-xs text-app-accent-icon">
+            {nextPrayer
+              ? formatCountdown(nextPrayer.occursAt - now.getTime())
+              : activeAlarmCount > 0
+                ? 'Scheduled'
+                : 'Tap to add'}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go('history')}
+          className="flex-1 rounded-[22px] border border-app-line bg-app-card p-4"
+        >
           <Flame size={19} color={tokens.amber} fill={tokens.amber} />
           <Text className="mt-5 text-xs text-app-muted">Wake streak</Text>
-          <Text className="mt-1 font-medium text-app-ink">12 days</Text>
-          <Text className="mt-2 text-xs text-app-amber">Keep it going!</Text>
-        </View>
+          <Text className="mt-1 font-medium text-app-ink">
+            {wakeStreak} {wakeStreak === 1 ? 'day' : 'days'}
+          </Text>
+          <Text className="mt-2 text-xs text-app-amber">
+            {wakeStreak > 0 ? 'Keep it going!' : 'Start today'}
+          </Text>
+        </Pressable>
       </View>
 
       <View>
@@ -192,9 +287,13 @@ export function HomeScreen({ go }: { go: (tab: TabId) => void }) {
         <View className="flex-row items-center gap-4 rounded-[22px] border border-app-line bg-app-card p-4">
           <Heart size={24} color={tokens.accentIcon} />
           <View className="flex-1">
-            <Text className="font-medium text-app-ink">You&apos;ve got this</Text>
+            <Text className="font-medium text-app-ink">
+              {completedCount > 0 ? 'You’ve got this' : 'Ready to rise'}
+            </Text>
             <Text className="mt-1 text-sm text-app-muted">
-              Average wake-up time is improving.
+              {completedCount > 0
+                ? `${completedCount} wake-up ${completedCount === 1 ? 'challenge' : 'challenges'} completed in the last 30 days.`
+                : 'Complete a wake-up challenge to build your morning streak.'}
             </Text>
           </View>
         </View>

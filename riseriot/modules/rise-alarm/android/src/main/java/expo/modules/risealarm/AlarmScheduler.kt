@@ -80,18 +80,20 @@ internal object AlarmScheduler {
   /**
    * Persists [spec] then arms its next occurrence. Disabled or already-consumed
    * alarms have their pending intent cancelled instead.
+   *
+   * [preserveConsumed] is true during startup sync / boot reschedule so an already-fired
+   * one-off alarm is not accidentally re-armed before JS disables it; explicit user
+   * schedule/edit/toggle calls pass false so re-enabling a one-off alarm works cleanly.
    */
-  fun schedule(context: Context, spec: AlarmSpec) {
+  fun schedule(context: Context, spec: AlarmSpec, preserveConsumed: Boolean = false) {
     if (!spec.enabled) {
       cancel(context, spec.id)
       return
     }
 
     val stored = loadSpec(context, spec.id)
-    // Re-saving an unchanged one-off must not forget that it already rang. Recurring
-    // alarms are never consumed.
     val consumed = if (spec.days.isEmpty()) {
-      spec.consumed || (stored?.consumed == true && stored.sameSchedule(spec))
+      spec.consumed || (preserveConsumed && stored?.consumed == true && stored.sameSchedule(spec))
     } else {
       false
     }
@@ -148,7 +150,7 @@ internal object AlarmScheduler {
     for (spec in allSpecs(context)) {
       // A one-off that already rang is kept in prefs (so JS can see it) but not armed.
       if (spec.consumed && spec.days.isEmpty()) continue
-      schedule(context, spec)
+      schedule(context, spec, preserveConsumed = true)
     }
   }
 
@@ -161,7 +163,7 @@ internal object AlarmScheduler {
     for (stale in allSpecs(context)) {
       if (stale.id !in ids) cancel(context, stale.id)
     }
-    for (spec in specs) schedule(context, spec)
+    for (spec in specs) schedule(context, spec, preserveConsumed = true)
   }
 
   /**
